@@ -1153,7 +1153,11 @@ rm -f "$OUT_EFI/kc-x1e${KCONF_SUFFIX}.macho.gpuaddon"
 if [ "${WIFI_ADDON:-1}" = "1" ]; then
   # W5: wpa_supplicant + launchd job + install script ride in the addon (served by X1EWifi as sysctl debug.x1e_wifi_*)
   bash "$ROOT/tools/stage5-wifi/build-supplicant-macos.sh" > "$WORK/supplicant-build.log" 2>&1 || { cat "$WORK/supplicant-build.log"; exit 1; }
-  python3 -I "$ROOT/tools/stage5-wifi/make-wifi-addon.py" "${USB4_ADDON[@]}" "$OUT_EFI/kc-x1e${KCONF_SUFFIX}.macho.gpuaddon"
+  # X1E_ATH12K_FW_DIR / X1E_BT_FW_DIR: directories holding the uncompressed firmware (a distribution that ships it
+  # compressed, or another board's bluetooth NVM).
+  python3 -I "$ROOT/tools/stage5-wifi/make-wifi-addon.py" \
+    ${X1E_ATH12K_FW_DIR:+--fw-dir "$X1E_ATH12K_FW_DIR"} ${X1E_BT_FW_DIR:+--bt-fw-dir "$X1E_BT_FW_DIR"} \
+    "${USB4_ADDON[@]}" "$OUT_EFI/kc-x1e${KCONF_SUFFIX}.macho.gpuaddon"
   ADT_ADDON=(--addon)
 fi
 # X1E_ADT_GAMUT=sRGB is a workaround for systems where WindowServer asks for a 10-bit two-plane (b3a8)

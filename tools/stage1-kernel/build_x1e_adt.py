@@ -346,10 +346,12 @@ def build_adt(window_gib: int = 4, for_kc: bool = False, lp_sip0: int = 0, inclu
             ("compatible", cstr("paravirtualizedgraphics,gpu")),
         ],
     )
-    # Yoga Slim 7x I2C1 @ 0x00B80000 (shared by ITE keyboard 0x3A and Synaptics touchpad 0x2C)
-    # TLMM @ 0x0F100000 (stride 0x1000 per GPIO, GPIO_IN_OUT at +0x4, active-low):
-    #   Keyboard ECKB:  addr 0x3A, desc reg 0x01, VID:PID 048D:8987, TLMM GPIO 67 -> 0x0F143000
-    #   Touchpad TCPD:  addr 0x2C, desc reg 0x20, VID:PID 06CB:CF00, TLMM GPIO  3 -> 0x0F103000
+    # Latitude 7455 (Dell, X1E-80-100): I2C1 @ 0x00B80000 (shared by keyboard 0x05 and touchpad 0x2C), from the live Linux
+    # device tree (soc@0/geniqup@bc0000/i2c@b80000, both hid-over-i2c with hid-descr-addr 0x20):
+    #   Keyboard:  addr 0x05, desc reg 0x20, VID:PID 6243:0000 (i2c-hid 0018:6243:0000), TLMM GPIO 67 -> 0x0F143000
+    #   Touchpad:  addr 0x2C, desc reg 0x20, VID:PID 04F3:32FB (Elantech),              TLMM GPIO  3 -> 0x0F103000
+    # Touchscreen: soc@0/geniqup@ac0000/i2c@a80000/touchscreen@34, addr 0x34, desc reg 0x00, VID:PID 1FD2:B011, TLMM GPIO 51 -> 0x0F133000
+    # The controller bases and the GPIO numbers are the Yoga Slim 7x's; only the addresses and descriptor registers differ.
     # NOTE: Keep /arm-io ranges as a single 24-byte entry (ArmCpu requires ranges->getLength() == 24),
     # and pass physical MMIO addresses via snapintosh,geni-phys / snapintosh,gpio-phys.
     kbd_node = adt_node(
@@ -358,14 +360,13 @@ def build_adt(window_gib: int = 4, for_kc: bool = False, lp_sip0: int = 0, inclu
             ("compatible", cstr("snapintosh,geni-i2c-hid")),
             ("snapintosh,geni-phys", u64(0x00B80000)),
             ("snapintosh,gpio-phys", u64(0x0F143000)),
-            ("snapintosh,hid-address", u32(0x3A)),
-            ("snapintosh,hid-descriptor-reg", u32(0x01)),
-            ("snapintosh,hid-vendor-product", struct.pack("<II", 0x048D, 0x8987)),
+            ("snapintosh,hid-address", u32(0x05)),
+            ("snapintosh,hid-descriptor-reg", u32(0x20)),
             ("snapintosh,bus-hz", u32(400000)),
             ("snapintosh,poll-us", u32(8000)),
             ("snapintosh,irq-policy", u32(1)),
             ("snapintosh,attention", struct.pack("<II", 0x4, 1)),
-            ("snapintosh,hid-product", cstr("Yoga Slim 7x Keyboard")),
+            ("snapintosh,hid-product", cstr("Latitude 7455 Keyboard")),
         ],
     )
     tpd_node = adt_node(
@@ -380,23 +381,23 @@ def build_adt(window_gib: int = 4, for_kc: bool = False, lp_sip0: int = 0, inclu
             ("snapintosh,poll-us", u32(8000)),
             ("snapintosh,irq-policy", u32(1)),
             ("snapintosh,attention", struct.pack("<II", 0x4, 1)),
-            ("snapintosh,hid-product", cstr("Yoga Slim 7x Touchpad")),
+            ("snapintosh,hid-product", cstr("Latitude 7455 Touchpad")),
         ],
     )
-    # Yoga Slim 7x Goodix 27C6:0123 Touchscreen on I2C9 @ 0x00A80000, addr 0x14, desc reg 0x01, TLMM GPIO 51 -> 0x0F133000
+    # Latitude 7455 touchscreen 1FD2:B011 on I2C @ 0x00A80000, addr 0x34, desc reg 0x00, TLMM GPIO 51 -> 0x0F133000
     ts_node = adt_node(
         "i2c-hid-ts",
         properties=[
             ("compatible", cstr("snapintosh,geni-i2c-hid")),
             ("snapintosh,geni-phys", u64(0x00A80000)),
             ("snapintosh,gpio-phys", u64(0x0F133000)),
-            ("snapintosh,hid-address", u32(0x14)),
-            ("snapintosh,hid-descriptor-reg", u32(0x01)),
+            ("snapintosh,hid-address", u32(0x34)),
+            ("snapintosh,hid-descriptor-reg", u32(0x00)),
             ("snapintosh,bus-hz", u32(400000)),
             ("snapintosh,poll-us", u32(8000)),
             ("snapintosh,irq-policy", u32(1)),
             ("snapintosh,attention", struct.pack("<II", 0x4, 1)),
-            ("snapintosh,hid-product", cstr("Yoga Slim 7x Touchscreen")),
+            ("snapintosh,hid-product", cstr("Latitude 7455 Touchscreen")),
         ],
     )
     bt_node = adt_node(

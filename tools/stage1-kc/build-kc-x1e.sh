@@ -744,16 +744,23 @@ gpu_svc_obj = gpu_probe_out / "X1EAdrenoService.o"
 gpu_fw_c = gpu_probe_out / "gen70500_fw_blobs.c"
 gpu_fw_obj = gpu_probe_out / "gen70500_fw_blobs.o"
 
-# Generate build-time firmware blobs from local /lib/firmware (never committed to git)
+# Generate build-time firmware blobs from local /lib/firmware (never committed to git).
+# X1E_FIRMWARE_ROOT moves the whole tree; X1E_ZAP_FW names the board's ZAP shader (default: the Yoga Slim 7x one).
+# A missing file is an error: an empty blob would build a kernel whose GPU never comes up.
+fw_root = Path(os.environ.get("X1E_FIRMWARE_ROOT", "/lib/firmware"))
+zap_fw = Path(os.environ.get("X1E_ZAP_FW", str(fw_root / "qcom/x1e80100/LENOVO/83ED/qcdxkmsuc8380.mbn")))
 fw_specs = [
-    ("x1e_gmu_fw", Path("/lib/firmware/qcom/gen70500_gmu.bin")),
-    ("x1e_sqe_fw", Path("/lib/firmware/qcom/gen70500_sqe.fw")),
-    ("x1e_zap_fw", Path("/lib/firmware/qcom/x1e80100/LENOVO/83ED/qcdxkmsuc8380.mbn")),
+    ("x1e_gmu_fw", fw_root / "qcom/gen70500_gmu.bin"),
+    ("x1e_sqe_fw", fw_root / "qcom/gen70500_sqe.fw"),
+    ("x1e_zap_fw", zap_fw),
 ]
+for _, fpath in fw_specs:
+    if not fpath.is_file():
+        raise SystemExit(f"firmware {fpath} is missing (X1E_FIRMWARE_ROOT / X1E_ZAP_FW)")
 if not gpu_fw_c.exists():
     parts = ["#include <stdint.h>\n"]
     for sym, fpath in fw_specs:
-        raw = fpath.read_bytes() if fpath.is_file() else b""
+        raw = fpath.read_bytes()
         parts.append(f"const uint32_t {sym}_size = {len(raw)}u;\n")
         parts.append(f"const uint8_t {sym}[] = {{\n")
         if raw:

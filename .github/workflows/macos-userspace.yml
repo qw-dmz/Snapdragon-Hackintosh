@@ -1,0 +1,162 @@
+name: macOS user-space (NativeAdrenoMetalV2, audio HAL, video daemon)
+
+# Builds the components the install guide builds on a Mac, on a GitHub-hosted Apple-silicon runner:
+#   build/stage4-native-metal/NativeAdrenoMetalV2.bundle   tools/stage4-native-metal/{prepare-sources,build-bundle}-on-mac.sh
+#   build/stage5-audio/X1EAudio.driver                     tools/stage1-kc/native-audio/hal/build-hal-on-mac.sh
+#   build/stage5-video/x1e-vt-encoderd                     tools/stage1-kc/native-video/daemon/build-daemon-on-mac.sh
+#   build/stage5-bt/x1e-bluetool, build/stage4-absentd/x1e-absentd, build/x1e-dp0d
+# The build scripts drive a Mac over ssh/scp; ~/shims/ssh and ~/shims/scp run those commands on the runner itself.
+# Nothing here makes the system disk (install guide step 4.2): that needs Apple's installer in a VM.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci-macos-userspace]
+    paths:
+      - .github/workflows/macos-userspace.yml
+      - tools/stage4-native-metal/**
+      - tools/stage1-kc/native-audio/**
+      - tools/stage1-kc/native-video/**
+      - tools/stage1-kc/native-display/x1e-dp0d.c
+      - tools/stage5-bt/**
+      - tools/stage4-absentd/**
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+      MAC_HOST: this-runner
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Host tools (Xcode, Homebrew llvm / bison / rustup, Rust nightly with rust-src)
+        run: |
+          set -euo pipefail
+          for formula in llvm bison meson ninja rustup; do
+            brew list "$formula" >/dev/null 2>&1 || brew install "$formula"
+          done
+          export PATH="$HOME/.cargo/bin:$(brew --prefix)/opt/bison/bin:$PATH"
+          rustup toolchain install nightly --profile minimal --component rust-src
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix)/opt/bison/bin" >> "$GITHUB_PATH"
+          uname -m
+          sysctl -n hw.ncpu
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-path
+          xcrun --sdk macosx --show-sdk-version
+          xcrun clang --version | head -n 1
+          "$(brew --prefix)/opt/llvm/bin/llvm-objcopy" --version | head -n 1
+          cargo +nightly --version
+          meson --version
+          ninja --version
+
+      - name: Local ssh and scp stand-ins
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/shims"
+          cat > "$HOME/shims/ssh" <<'SSH_EOF'
+          #!/bin/bash
+          # ssh [options] host command...  ->  run the command here; stdin (a heredoc for `bash -s`) is passed through.
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -o|-i|-p|-l|-F|-J|-e|-c|-m) shift 2 ;;
+              -*) shift ;;
+              *) break ;;
+            esac
+          done
+          host="$1"
+          shift
+          [ -n "${host:-}" ] || { echo "ssh shim: no host" >&2; exit 2; }
+          exec bash -c "$*"
+          SSH_EOF
+          cat > "$HOME/shims/scp" <<'SCP_EOF'
+          #!/bin/bash
+          # scp [options] src... [host:]dest   |   scp [options] [host:]src dest
+          # `host:` is dropped; `~` and paths relative to no directory mean the user's home, as on a remote host.
+          recursive=0
+          args=()
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -r) recursive=1; shift ;;
+              -o|-i|-P|-l|-F|-J|-S) shift 2 ;;
+              -*) shift ;;
+              *) args+=("$1"); shift ;;
+            esac
+          done
+          n=${#args[@]}
+          [ "$n" -ge 2 ] || { echo "scp shim: need a source and a destination" >&2; exit 2; }
+          dest="${args[n-1]}"
+          srcs=("${args[@]:0:n-1}")
+          strip() {
+            local p="$1"
+            case "$p" in *:*) p="${p#*:}" ;; esac
+            p="${p/#\~/$HOME}"
+            case "$p" in /*) ;; *) p="$HOME/$p" ;; esac
+            printf '%s\n' "$p"
+          }
+          dest="$(strip "$dest")"
+          for i in "${!srcs[@]}"; do srcs[$i]="$(strip "${srcs[$i]}")"; done
+          if [ "$n" -gt 2 ] || [ -d "$dest" ] || [[ "$dest" == */ ]]; then
+            mkdir -p "$dest"
+            for s in "${srcs[@]}"; do cp ${recursive:+-R} "$s" "$dest"/; done
+          else
+            [ -e "${srcs[0]}" ] || { echo "scp shim: ${srcs[0]}: no such file" >&2; exit 1; }
+            cp ${recursive:+-R} "${srcs[0]}" "$dest"
+          fi
+          SCP_EOF
+          chmod +x "$HOME/shims/ssh" "$HOME/shims/scp"
+          printf 'printf "ssh shim ok, %%s\\n" "$(uname -s)"\n' | "$HOME/shims/ssh" this-runner 'tr a-z A-Z'
+          echo "scp shim ok" > "$RUNNER_TEMP/shim-test.txt"
+          "$HOME/shims/scp" -q "$RUNNER_TEMP/shim-test.txt" this-runner:x1e-shim-test/
+          cat "$HOME/x1e-shim-test/shim-test.txt"
+
+      - name: Build NativeAdrenoMetalV2.bundle
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/shims:$HOME/.cargo/bin:$(brew --prefix)/opt/bison/bin:$(brew --prefix)/bin:$PATH"
+          tools/stage4-native-metal/prepare-sources-on-mac.sh
+          tools/stage4-native-metal/build-bundle-on-mac.sh
+
+      - name: Build X1EAudio.driver, x1e-vt-encoderd, x1e-bluetool, x1e-absentd, x1e-dp0d
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/shims:$PATH"
+          tools/stage1-kc/native-audio/hal/build-hal-on-mac.sh
+          tools/stage1-kc/native-video/daemon/build-daemon-on-mac.sh
+          tools/stage5-bt/build-bluetool-macos.sh
+          tools/stage4-absentd/build.sh
+          mkdir -p build/stage1-display
+          clang -O2 -arch arm64 -o build/stage1-display/x1e-dp0d tools/stage1-kc/native-display/x1e-dp0d.c
+          codesign --force --sign - --timestamp=none build/stage1-display/x1e-dp0d
+
+      - name: What was built
+        if: always()
+        run: |
+          find build/stage4-native-metal build/stage5-audio build/stage5-video build/stage5-bt build/stage4-absentd build/stage1-display \
+            -type f \( -perm -u+x -o -name Info.plist \) -exec file {} \; 2>/dev/null | cut -c1-220
+          du -sh build/stage4-native-metal build/stage5-audio build/stage5-video build/stage5-bt build/stage4-absentd 2>/dev/null || true
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x1e-macos-userspace
+          path: |
+            build/stage4-native-metal/NativeAdrenoMetalV2.bundle
+            build/stage5-audio/X1EAudio.driver
+            build/stage5-video/x1e-vt-encoderd
+            build/stage5-bt/x1e-bluetool
+            build/stage4-absentd/x1e-absentd
+            build/stage1-display/x1e-dp0d
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,0 +1,23 @@
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -1073,6 +1073,20 @@
+     if (n <= 0) return;
+     // Driver messages carry formats, sizes, selectors and error text only, so they are public.
+     os_log(nm_v2_os_log(), "nmv2-err #%u: %{public}s", seq, msg);
++    // x1e-diag: also append to a plain file. The Latitude 7455 has no RTC, so its unified-log store
++    // lacks the time index and `log show` refuses the archive; WindowServer is unsandboxed and can
++    // write /private/var/tmp. Same 96-line bound as the unified-log copy. Set NATIVE_METAL_ERR_FILE=0 to disable.
++    static const bool sFileOn = []() {
++        const char *e = getenv("NATIVE_METAL_ERR_FILE");
++        return !(e && e[0] == '0');
++    }();
++    if (!sFileOn) return;
++    if (FILE *fp = fopen("/private/var/tmp/NMV2-ERR.log", "a")) {
++        flockfile(fp);
++        fprintf(fp, "[NM-V2 pid=%d] #%u %s\n", (int)getpid(), seq, msg);
++        funlockfile(fp);
++        fclose(fp);
++    }
+ }
+ 
+ // Log each distinct (code, message) error once per process, so a refusal is visible even when the

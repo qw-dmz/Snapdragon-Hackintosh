@@ -46,9 +46,9 @@ static uint64_t sendU64(id obj, const char *name, BOOL *ok) {
 int main(int argc, char **argv) {
     setbuf(stdout, NULL);
     @autoreleasepool {
-        if (argc > 1 && strcmp(argv[1], "--help") == 0) {
-            puts("usage: probe_mipmap_archive [archive-path]");
-            return 0;
+        if (argc > 1) {
+            puts("usage: probe_mipmap_archive");
+            return argc == 2 && strcmp(argv[1], "--help") == 0 ? 0 : 1;
         }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) {
@@ -57,12 +57,19 @@ int main(int argc, char **argv) {
         }
         printf("device.name=%s\n", dev.name ? dev.name.UTF8String : "(null)");
         printf("device.registryID=%llu\n", (unsigned long long)dev.registryID);
+        printf("family.mac2=%d family.metal3=%d\n",
+               [dev supportsFamily:MTLGPUFamilyMac2], [dev supportsFamily:MTLGPUFamilyMetal3]);
+        for (int i = 0; i < 9; i++) {
+            printf("family.apple%d=%d\n", i + 1,
+                   [dev supportsFamily:(MTLGPUFamily)(MTLGPUFamilyApple1 + i)]);
+        }
         BOOL ok = NO;
         const BOOL binaryArchives = sendBool(dev, "supportsBinaryArchives", &ok);
         printf("responds.supportsBinaryArchives=%d value=%d\n", ok ? 1 : 0, binaryArchives ? 1 : 0);
 
         id arch = sendObj(dev, "targetDeviceArchitecture");
-        printf("responds.targetDeviceArchitecture=1 value=%s\n", arch ? "non-nil" : "nil");
+        printf("responds.targetDeviceArchitecture=%d value=%s\n",
+               respond(dev, "targetDeviceArchitecture"), arch ? "non-nil" : "nil");
         if (arch) {
             BOOL cpuOk = NO, subOk = NO, drvOk = NO;
             const uint32_t cpu = sendU32(arch, "cpuType", &cpuOk);
@@ -105,10 +112,8 @@ int main(int argc, char **argv) {
                cb.error ? cb.error.localizedDescription.UTF8String : "none");
         if (cb.status == MTLCommandBufferStatusError) return 5;
 
-        NSString *archivePath = (argc > 1 && argv[1][0] != '-')
-            ? [NSString stringWithUTF8String:argv[1]]
-            : [NSTemporaryDirectory() stringByAppendingPathComponent:@"nmv2-probe-archive.metallibarchive"];
-        [[NSFileManager defaultManager] removeItemAtPath:archivePath error:nil];
+        NSString *archivePath = [NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSUUID.UUID.UUIDString stringByAppendingPathExtension:@"metallibarchive"]];
         MTLBinaryArchiveDescriptor *ad = [[MTLBinaryArchiveDescriptor alloc] init];
         ad.url = nil;
         NSError *err = nil;
@@ -123,7 +128,7 @@ int main(int argc, char **argv) {
                    serialized ? "ok" : "failed",
                    serializeErr ? serializeErr.localizedDescription.UTF8String : "none",
                    archivePath.lastPathComponent.UTF8String);
-            [[NSFileManager defaultManager] removeItemAtPath:archivePath error:nil];
+            if (serialized) [[NSFileManager defaultManager] removeItemAtPath:archivePath error:nil];
         }
         puts("PROBE_DONE");
         return 0;

@@ -21,7 +21,7 @@ FORCE="${1:-}"
 
 WORK_DIR="${X1E_NM_WORK:-x1e-native-metal}"   # relative to the Mac user's home; build-bundle-on-mac.sh expects the default
 ssh "$MAC_HOST" "mkdir -p ~/$WORK_DIR/patches"
-scp -q "$ROOT/tools/stage4-native-metal/patches/"{NativeMetal-x1e-v59.patch,NativeMetal-x1e-compat.patch,NativeMetal-x1e-diag.patch,mesa-85fda3b-x1e-ir3.patch,mesa-85fda3b-loop-fmad.patch} \
+scp -q "$ROOT/tools/stage4-native-metal/patches/"{NativeMetal-x1e-v59.patch,NativeMetal-x1e-compat.patch,NativeMetal-x1e-diag.patch,NativeMetal-x1e-gl-mipmap-targetinfo.patch,mesa-85fda3b-x1e-ir3.patch,mesa-85fda3b-loop-fmad.patch} \
   "$MAC_HOST":"$WORK_DIR"/patches/
 ssh "$MAC_HOST" "FORCE=$FORCE WORK_DIR=$WORK_DIR bash -s" <<'REMOTE_EOF'
 set -euo pipefail
@@ -35,10 +35,12 @@ if [ ! -d src ]; then
   git -C src apply --whitespace=nowarn "$WORK/patches/NativeMetal-x1e-v59.patch"
   git -C src apply --whitespace=nowarn "$WORK/patches/NativeMetal-x1e-compat.patch"
   git -C src apply --whitespace=nowarn "$WORK/patches/NativeMetal-x1e-diag.patch"
+  git -C src apply "$WORK/patches/NativeMetal-x1e-gl-mipmap-targetinfo.patch"
 fi
 
 # Keep an old source directory intact if it lacks the paired API changes.
-if ! git -C src apply -R --check "$WORK/patches/NativeMetal-x1e-compat.patch"; then
+if ! git -C src apply -R --check "$WORK/patches/NativeMetal-x1e-compat.patch" ||
+   ! git -C src apply -R --check "$WORK/patches/NativeMetal-x1e-gl-mipmap-targetinfo.patch"; then
   echo "Source tree needs a refresh. Save any local changes before preparing again with --force." >&2
   exit 1
 fi

@@ -11,7 +11,7 @@ name: macOS user-space (NativeAdrenoMetalV2, audio HAL, video daemon)
 on:
   workflow_dispatch:
   push:
-    branches: [ci-macos-userspace]
+    branches: [ci-macos-userspace, latitude-gpu-av5]
     paths:
       - .github/workflows/macos-userspace.yml
       - tools/stage4-native-metal/**
@@ -127,7 +127,12 @@ jobs:
           tools/stage4-native-metal/prepare-sources-on-mac.sh
           tools/stage4-native-metal/build-bundle-on-mac.sh
 
+          clang -arch arm64 -fobjc-arc -framework Foundation -framework Metal \
+            tools/stage4-native-metal/probes/probe_mipmap_archive.m -o build/stage4-native-metal/probe_mipmap_archive
+          codesign --force --sign - --timestamp=none build/stage4-native-metal/probe_mipmap_archive
+
       - name: Build X1EAudio.driver, x1e-vt-encoderd, x1e-bluetool, x1e-absentd, x1e-dp0d
+        if: github.ref_name != 'latitude-gpu-av5'
         run: |
           set -euo pipefail
           export PATH="$HOME/shims:$PATH"
@@ -153,6 +158,7 @@ jobs:
           name: x1e-macos-userspace
           path: |
             build/stage4-native-metal/NativeAdrenoMetalV2.bundle
+            build/stage4-native-metal/probe_mipmap_archive
             build/stage5-audio/X1EAudio.driver
             build/stage5-video/x1e-vt-encoderd
             build/stage5-bt/x1e-bluetool

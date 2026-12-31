@@ -898,8 +898,8 @@ index 9d4e663..fc5e945 100644
 +    const auto startXR=nm_v2_uptime_ns();
 +#endif
      const void *x1eCaller = __builtin_extract_return_addr(__builtin_return_address(0));
-     if ([self status] < MTLCommandBufferStatusCommitted) {
-         if (_queue) {
+     [self _ensureSubmittedIfOnSubmitQueue];
+     NMV2DeviceState *st = nm_v2_state(_device);
 @@ -23052,6 +23438,9 @@ - (void)waitUntilScheduled {
          [_waitCond wait];
      }
